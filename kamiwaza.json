@@ -1,0 +1,31 @@
+{
+  "name": "federal-crm",
+  "type": "app",
+  "version": "1.7.2",
+  "source_type": "user_repo",
+  "description": "Federal capture CRM with financial tracking, executive reports, relationship analysis, source evidence and reviewed local model intake.",
+  "risk_tier": 1,
+  "verified": false,
+  "kamiwaza_version": ">=1.4.1",
+  "kz_ext_version": ">=0.2.2,<1.0.0",
+  "preferred_model_type": "reasoning",
+  "env_defaults": {
+    "CRM_TIMEZONE": "America/Denver",
+    "CRM_DATA_DIR": "/app/data"
+  },
+  "services": {
+    "frontend": {
+      "healthCheck": {
+        "httpGet": {
+          "path": "/health",
+          "port": 3000
+        },
+        "periodSeconds": 20,
+        "timeoutSeconds": 5,
+        "failureThreshold": 3
+      }
+    }
+  },
+  "visibility": "private",
+  "strip_path_prefix": true
+}

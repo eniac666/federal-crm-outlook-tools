@@ -1,0 +1,3 @@
+The local Outlook helper uses outlookcache by Stanislav Deviatov, under the MIT license. The separately built decoder is pinned to commit e113e83cfd7b9779581f53e642c996f10b6bb4a5 at https://github.com/stn1slv/outlookcache. Its license is in licenses/outlookcache-MIT.txt. Decoder source and binaries are not bundled.
+
+The application uses the Python dependencies pinned in requirements.txt and host/requirements.txt; each retains its upstream license. Kamiwaza names and logo assets retain their existing trademark rights. This repository is intended for internal team use and does not grant additional trademark rights.

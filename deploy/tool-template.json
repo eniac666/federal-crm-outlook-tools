@@ -1,0 +1,37 @@
+{
+  "name": "tool-federal-crm",
+  "display_name": "Federal CRM and Local Outlook",
+  "version": "1.1.0",
+  "description": "Member authorized CRM workflows and read only local Outlook cache access.",
+  "source_type": "user_repo",
+  "visibility": "private",
+  "template_type": "tool",
+  "strip_path_prefix": true,
+  "compose_yml": "{\"services\": {\"tool\": {\"image\": \"federal-crm-outlook-mcp:1.1.0\", \"ports\": [\"8000\"], \"environment\": {\"CRM_API_URL\": \"${CRM_API_URL}\", \"CORE_API_URL\": \"${CORE_API_URL}\", \"CRM_ALLOWED_SUB\": \"${CRM_ALLOWED_SUB}\", \"FEDERAL_CRM_API_KEY\": \"${FEDERAL_CRM_API_KEY}\", \"CRM_PLATFORM_TOKEN\": \"${CRM_PLATFORM_TOKEN}\", \"TRUST_KAMIWAZA_GATEWAY\": \"${TRUST_KAMIWAZA_GATEWAY}\"}, \"deploy\": {\"resources\": {\"requests\": {\"cpu\": \"25m\", \"memory\": \"64Mi\"}, \"limits\": {\"cpu\": \"500m\", \"memory\": \"256Mi\"}}}, \"x-kamiwaza\": {\"healthCheck\": {\"httpGet\": {\"path\": \"/health\", \"port\": 8000}, \"periodSeconds\": 10, \"timeoutSeconds\": 5}}}}}",
+  "env_defaults": {
+    "CRM_API_URL": "",
+    "CORE_API_URL": "",
+    "CRM_ALLOWED_SUB": "",
+    "FEDERAL_CRM_API_KEY": "",
+    "CRM_PLATFORM_TOKEN": "",
+    "TRUST_KAMIWAZA_GATEWAY": "false"
+  },
+  "required_env_vars": [
+    "CRM_API_URL",
+    "CORE_API_URL",
+    "CRM_ALLOWED_SUB",
+    "FEDERAL_CRM_API_KEY",
+    "CRM_PLATFORM_TOKEN",
+    "TRUST_KAMIWAZA_GATEWAY"
+  ],
+  "env_metadata": {
+    "FEDERAL_CRM_API_KEY": {
+      "type": "password",
+      "label": "FEDERAL_CRM_API_KEY"
+    },
+    "CRM_PLATFORM_TOKEN": {
+      "type": "password",
+      "label": "CRM_PLATFORM_TOKEN"
+    }
+  }
+}

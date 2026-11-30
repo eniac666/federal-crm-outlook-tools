@@ -1,0 +1,11 @@
+.git
+.env
+.env.*
+.venv
+__pycache__
+**/__pycache__
+data
+*.sqlite3*
+backups
+receipts
+vendor
