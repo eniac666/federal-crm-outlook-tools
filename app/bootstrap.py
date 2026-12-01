@@ -3,7 +3,7 @@ import hashlib
 import json
 import secrets
 import sys
-from . import db, importer
+from . import db, importer, retention
 from .main import apply_import
 
 def main():
@@ -16,6 +16,7 @@ def main():
     payload=importer.parse(raw,'opportunity_data.json')
     iid=secrets.token_hex(12)
     with db.connect() as c:
+        payload=retention.filter_import(c,payload)
         summary=importer.summarize(c,payload)
         c.execute('INSERT INTO imports(id,filename,digest,payload,summary,status,created_at) VALUES(?,?,?,?,?,?,?)',
             (iid,'opportunity_data.json',hashlib.sha256(raw).hexdigest(),json.dumps(payload),json.dumps(summary),'preview',db.now()))

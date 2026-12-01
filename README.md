@@ -2,7 +2,7 @@
 
 A shareable Kamiwaza tool bundle for a local CRM and the mail cached by Outlook for Mac. It contains 14 member authorized MCP tools, a compatible CRM application, a macOS reader helper, deployment templates and tests. No customer register, email cache, credentials, backups or model weights are included.
 
-The CRM is version 1.8.0. The MCP bridge is version 1.1.0. The Outlook decoder is separately built from the pinned upstream commit documented in THIRD_PARTY_NOTICES.md.
+The CRM is version 1.9.0. The MCP bridge is version 1.1.0. The Outlook decoder is separately built from the pinned upstream commit documented in THIRD_PARTY_NOTICES.md.
 
 ## What the tools do
 
@@ -23,6 +23,12 @@ The Outlook tools do not use Microsoft Graph, mark mail read, send mail, or auto
 Opportunity attention counters use the latest applied review or update. Changed UI and API writes, accepted pipeline and notebook reviews, and accepted evidence links count automatically. Imports, reads, pending model proposals and unchanged writes do not reset the date. Existing accepted reviews retain their original audit timestamps after an upgrade. Explicit owner verification remains a separate optional field; activity does not verify every field or establish an award.
 
 Record responses expose `_review` with date, basis, actor and audit sequence, plus `_service` for the canonical service label. Dashboard counters, attention filters and report dates share this activity definition. Service charts and filters combine case and whitespace variants without changing original evidence or reviewed stages. Existing saved report snapshots remain unchanged; generate or refresh a report to use current definitions.
+
+## Expunge selected live records
+
+Owner/admin credentials can use `POST api/maintenance/expunge/preview` and `POST api/maintenance/expunge`. Supply `opportunity_ids`, optional reviewed `source_updates`, and `report_ids` for aggregate snapshots that include the removed pursuits. Inspect the preview cascade, then send the same request with its `preview_token` to apply. A changed affected record invalidates the token.
+
+Expunging removes selected opportunities, exclusively linked contacts/actions/sources, their audit and assessment entries, and affected reports. It scrubs retained shared links and import snapshots. Original attached intake evidence requires a separate retention decision, so the operation stops if it finds such a dependency. Opaque deleted IDs prevent reimport and ID reuse. Hashes identify exact redacted source strings without retaining the original text. Ordinary write credentials cannot expunge records. This workflow does not alter existing backups, original mail, or external source files.
 
 ## Architecture
 

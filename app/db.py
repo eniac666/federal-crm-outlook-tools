@@ -82,6 +82,8 @@ def init():
         ''')
         if 'actor' not in {r[1] for r in c.execute('PRAGMA table_info(audit)')}:
             c.execute("ALTER TABLE audit ADD COLUMN actor TEXT NOT NULL DEFAULT 'local owner'")
+        from . import retention
+        retention.init(c)
         reviews.init(c)
 
 def unpack(row,conn=None):
@@ -121,12 +123,15 @@ def audit(c, kind, rid, action, before, after):
 
 def next_id(c, kind):
     prefix = {'opportunities':'OPP', 'contacts':'CON', 'sources':'SRC', 'actions':'ACT'}[kind]
-    ids = [r[0] for r in c.execute('SELECT id FROM records WHERE kind=?', (kind,))]
+    ids = [r[0] for r in c.execute('SELECT id FROM records WHERE kind=? UNION SELECT id FROM expunged_records WHERE kind=?', (kind,kind))]
     nums = [int(i[len(prefix):]) for i in ids if i.startswith(prefix) and i[len(prefix):].isdigit()]
     return f'{prefix}{max(nums, default=0)+1:03d}'
 
 def insert(c, kind, value, action='create'):
     rid = value.get('id') or next_id(c, kind)
+    if c.execute('SELECT 1 FROM expunged_records WHERE kind=? AND id=?',(kind,rid)).fetchone():
+        from fastapi import HTTPException
+        raise HTTPException(410,'This record ID was expunged and cannot be restored through import or creation.')
     value = {**value, 'id':rid}
     ts = now()
     c.execute('INSERT INTO records(kind,id,source,created_at,updated_at) VALUES(?,?,?,?,?)',

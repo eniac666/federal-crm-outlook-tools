@@ -19,7 +19,7 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request, UploadFile, File
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from . import model_runtime, db, importer, finance, reporting, notebook, integrations, pipeline, jobs, documents, outlook, visuals, reviews, taxonomy
+from . import model_runtime, db, importer, finance, reporting, notebook, integrations, pipeline, jobs, documents, outlook, visuals, reviews, taxonomy, retention
 
 STATIC=Path(__file__).parent/'static'
 BASE_SCRIPT="const crmBase=document.createElement('base');crmBase.href=location.pathname.endsWith('/')?location.pathname:location.pathname+'/';document.head.appendChild(crmBase);"
@@ -51,7 +51,7 @@ async def lifespan(app):
         await outlook.stop(mail_worker)
         await jobs.stop(worker)
 
-app=FastAPI(title='Federal CRM',version='1.8.0',lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
+app=FastAPI(title='Federal CRM',version='1.9.0',lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
 
 @app.middleware('http')
 async def protection(request, call_next):
@@ -95,7 +95,7 @@ def index(): return (STATIC/'index.html').read_text().replace('<!--BASE_SCRIPT--
 @app.get('/health')
 def health():
     with db.connect() as c: c.execute('SELECT 1').fetchone()
-    return {'status':'healthy','version':'1.8.0'}
+    return {'status':'healthy','version':'1.9.0'}
 
 @app.post('/api/login')
 async def login(request:Request):
@@ -115,7 +115,7 @@ def config():
     return {'stages':STAGES,'review_policy':reviews.POLICY,'milestones':pipeline.MILESTONES,'model_configured':bool(os.getenv('OPENAI_BASE_URL') and os.getenv('CRM_MODEL')),
             'model':os.getenv('CRM_MODEL',''),'model_endpoint':os.getenv('OPENAI_BASE_URL',''),
             'timezone':os.getenv('CRM_TIMEZONE','America/Denver'),'storage':'SQLite on local persistent volume',
-            'ocr_configured':bool(os.getenv('CRM_OCR_URL')), 'version':'1.8.0', 'finance':{'contract_statuses':finance.CONTRACT_STATUSES,
+            'ocr_configured':bool(os.getenv('CRM_OCR_URL')), 'version':'1.9.0', 'finance':{'contract_statuses':finance.CONTRACT_STATUSES,
                 'value_bases':finance.BASES,'choices':finance.CHOICES,'numeric_fields':list(finance.NUMERIC),'date_fields':list(finance.DATES),
                 'fields':finance.field_definitions(),'carr_default_pct':70,'definition_source':finance.SOURCE_URL}}
 
@@ -162,7 +162,7 @@ def unassigned(r): return str(r.get('owner','')).strip().lower() in ('','unassig
 def revision():
     with db.connect() as c:
         value=c.execute('SELECT COALESCE(MAX(seq),0) FROM audit').fetchone()[0]
-    return {'revision':value,'version':'1.8.0'}
+    return {'revision':value,'version':'1.9.0'}
 
 @app.get('/api/dashboard')
 def dashboard():
@@ -247,6 +247,7 @@ async def preview_import(file:UploadFile=File(...)):
     except (ValueError,KeyError,TypeError,zipfile.BadZipFile,OSError) as e: raise HTTPException(422,str(e)[:300])
     digest=hashlib.sha256(raw).hexdigest(); iid=secrets.token_hex(12)
     with db.connect() as c:
+        payload=retention.filter_import(c,payload)
         summary=importer.summarize(c,payload)
         c.execute('INSERT INTO imports(id,filename,digest,payload,summary,status,created_at) VALUES(?,?,?,?,?,?,?)',
                   (iid,Path(file.filename or 'import').name,digest,json.dumps(payload,ensure_ascii=False),json.dumps(summary),'preview',db.now()))
@@ -259,7 +260,7 @@ def apply_import(iid:str):
         entry=c.execute('SELECT * FROM imports WHERE id=?',(iid,)).fetchone()
         if not entry: raise HTTPException(404,'Import not found.')
         if entry['status']=='applied': return {'id':iid,'already_applied':True,'summary':json.loads(entry['summary'])}
-        payload=json.loads(entry['payload']);summary=importer.summarize(c,payload)
+        payload=retention.filter_import(c,json.loads(entry['payload']));summary=importer.summarize(c,payload)
         for kind,rows in payload['records'].items():
             for row in rows:
                 before=db.record(c,kind,row['id'])
@@ -267,7 +268,7 @@ def apply_import(iid:str):
                 elif before['_source']!=row:
                     c.execute('UPDATE records SET source=?,version=version+1,updated_at=? WHERE kind=? AND id=?',(json.dumps(row,ensure_ascii=False),db.now(),kind,row['id']))
                     db.audit(c,kind,row['id'],'reimport',before,db.record(c,kind,row['id']))
-        c.execute("UPDATE imports SET status='applied',applied_at=?,summary=? WHERE id=?",(db.now(),json.dumps(summary),iid))
+        c.execute("UPDATE imports SET status='applied',applied_at=?,summary=?,payload=? WHERE id=?",(db.now(),json.dumps(summary),json.dumps(payload,ensure_ascii=False),iid))
     return {'id':iid,'summary':summary}
 
 @app.get('/api/imports')
@@ -460,3 +461,4 @@ documents.register(app)
 
 outlook.register(app,body_fields)
 visuals.register(app)
+retention.register(app)
