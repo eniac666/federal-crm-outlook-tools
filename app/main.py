@@ -51,7 +51,7 @@ async def lifespan(app):
         await outlook.stop(mail_worker)
         await jobs.stop(worker)
 
-app=FastAPI(title='Federal CRM',version='1.9.0',lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
+app=FastAPI(title='Federal CRM',version='1.10.0',lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
 
 @app.middleware('http')
 async def protection(request, call_next):
@@ -95,7 +95,7 @@ def index(): return (STATIC/'index.html').read_text().replace('<!--BASE_SCRIPT--
 @app.get('/health')
 def health():
     with db.connect() as c: c.execute('SELECT 1').fetchone()
-    return {'status':'healthy','version':'1.9.0'}
+    return {'status':'healthy','version':'1.10.0'}
 
 @app.post('/api/login')
 async def login(request:Request):
@@ -115,13 +115,13 @@ def config():
     return {'stages':STAGES,'review_policy':reviews.POLICY,'milestones':pipeline.MILESTONES,'model_configured':bool(os.getenv('OPENAI_BASE_URL') and os.getenv('CRM_MODEL')),
             'model':os.getenv('CRM_MODEL',''),'model_endpoint':os.getenv('OPENAI_BASE_URL',''),
             'timezone':os.getenv('CRM_TIMEZONE','America/Denver'),'storage':'SQLite on local persistent volume',
-            'ocr_configured':bool(os.getenv('CRM_OCR_URL')), 'version':'1.9.0', 'finance':{'contract_statuses':finance.CONTRACT_STATUSES,
+            'ocr_configured':bool(os.getenv('CRM_OCR_URL')), 'version':'1.10.0', 'finance':{'contract_statuses':finance.CONTRACT_STATUSES,
                 'value_bases':finance.BASES,'choices':finance.CHOICES,'numeric_fields':list(finance.NUMERIC),'date_fields':list(finance.DATES),
-                'fields':finance.field_definitions(),'carr_default_pct':70,'definition_source':finance.SOURCE_URL}}
+                'fields':finance.field_definitions(),'carr_default_pct':70,'net_default_pct':float(finance.NET_DEFAULT_RATE*100),'partner_default_take_pct':float(finance.PARTNER_DEFAULT_TAKE_PCT),'definition_source':finance.SOURCE_URL}}
 
 @app.get('/api/finance/fields')
 def financial_fields():
-    return {'fields':finance.field_definitions(),'derived_fields':sorted(finance.DERIVED),'carr_default_pct':70,
+    return {'fields':finance.field_definitions(),'derived_fields':sorted(finance.DERIVED),'carr_default_pct':70,'net_default_pct':float(finance.NET_DEFAULT_RATE*100),'partner_default_take_pct':float(finance.PARTNER_DEFAULT_TAKE_PCT),
             'examples':{'three_year_contract':{'pop_months':36},'manual_carr':{'carr_override':1200000},'restore_estimate':{'carr_override':None}}}
 
 def kind_check(kind):
@@ -162,7 +162,7 @@ def unassigned(r): return str(r.get('owner','')).strip().lower() in ('','unassig
 def revision():
     with db.connect() as c:
         value=c.execute('SELECT COALESCE(MAX(seq),0) FROM audit').fetchone()[0]
-    return {'revision':value,'version':'1.9.0'}
+    return {'revision':value,'version':'1.10.0'}
 
 @app.get('/api/dashboard')
 def dashboard():

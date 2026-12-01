@@ -1,7 +1,7 @@
 {
   "name": "federal-crm",
   "type": "app",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "source_type": "user_repo",
   "description": "Federal capture CRM with financial tracking, executive reports, relationship analysis, source evidence and reviewed local model intake.",
   "risk_tier": 1,

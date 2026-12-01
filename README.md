@@ -2,7 +2,7 @@
 
 A shareable Kamiwaza tool bundle for a local CRM and the mail cached by Outlook for Mac. It contains 14 member authorized MCP tools, a compatible CRM application, a macOS reader helper, deployment templates and tests. No customer register, email cache, credentials, backups or model weights are included.
 
-The CRM is version 1.9.0. The MCP bridge is version 1.1.0. The Outlook decoder is separately built from the pinned upstream commit documented in THIRD_PARTY_NOTICES.md.
+The CRM is version 1.10.0. The MCP bridge is version 1.1.0. The Outlook decoder is separately built from the pinned upstream commit documented in THIRD_PARTY_NOTICES.md.
 
 ## What the tools do
 
@@ -17,6 +17,12 @@ The CRM is version 1.9.0. The MCP bridge is version 1.1.0. The Outlook decoder i
 | `crm_outlook_search`, `crm_outlook_read_message` | Search cached headers/previews and read selected cached message bodies |
 
 The Outlook tools do not use Microsoft Graph, mark mail read, send mail, or automatically edit CRM records. Coverage depends on what Outlook has cached. Search is over headers and previews, not full message bodies. A missing match does not establish that the mailbox has no matching email. Message reads return availability, completeness and truncation flags. The default search uses saved CRM folder and date preferences; explicit filters do not change those preferences.
+
+## Default net share
+
+Net to Kamiwaza defaults to 70% of GACV, after a conservative 30% partner allowance. The partner share is deducted once. An entered percentage, an explicit Direct route, or an annualizable Kamiwaza PO total overrides the default. A PO with an unknown or conflicting period remains unresolved. Blank partner inputs use this policy without writing invented contract terms into records.
+
+API responses and reports include `net_to_kz_basis`, `net_to_kz_is_estimate` and `net_default_used`. Reports show the calculation basis for each valued opportunity. CARR remains a separate manual annual value or 70% of GACV when blank. Neither default establishes an executed award or actual billing. Existing saved report snapshots retain their recorded figures; refresh a report with current data to use the updated calculation.
 
 ## Review activity and service categories
 

@@ -23,6 +23,12 @@ def value_summary(opps):
     carr_values=[finance.calculate(r) for r in included]
     values=[r['carr'] for r in carr_values if r['carr'] is not None]
     totals['carr']=round(sum(values),2) if values else None
+    net_values=[r['net_to_kz'] for r in carr_values if r['net_to_kz'] is not None]
+    totals['net_to_kz']=round(sum(net_values),2) if net_values else None
+    net_by_basis={}
+    for r in carr_values:
+        if r['net_to_kz'] is not None:
+            label=r['net_to_kz_basis'];net_by_basis[label]=round(net_by_basis.get(label,0)+r['net_to_kz'],2)
     carr_counts={'estimated':sum(r['carr_is_estimate'] for r in carr_values),'manual':sum(r['carr_basis']=='Manual' for r in carr_values)}
     carr_by_basis={}
     for label in ('Estimated: 70% of GACV','Manual'):
@@ -32,7 +38,7 @@ def value_summary(opps):
     for r in included:
         value=finance.number(r,'gacv')
         if value is not None:basis[r.get('gacv_basis') or 'Unknown basis']+=float(value)
-    return {'known':len(known),'unknown':len(opps)-len(known),'excluded':sum(not finance.included(r) for r in known),'totals':totals,'gacv_by_basis':dict(basis),'carr_counts':carr_counts,'carr_by_basis':carr_by_basis}
+    return {'known':len(known),'unknown':len(opps)-len(known),'excluded':sum(not finance.included(r) for r in known),'totals':totals,'gacv_by_basis':dict(basis),'carr_counts':carr_counts,'carr_by_basis':carr_by_basis,'net_by_basis':net_by_basis}
 
 def register(app):
     @app.get('/api/visuals')

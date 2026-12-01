@@ -19,6 +19,8 @@ def for_report(r):
         out.append(chart('Gross annual value by evidence basis',list(basis.items()),unit='USD') if basis else chart('Annual values, including labeled estimates',[(k.replace('_',' ').upper(),financial.get(k,{}).get('value')) for k in ('gacv','net_to_kz','carr','arr')],unit='USD'))
         if basis and any(financial.get(k,{}).get('value') is not None for k in ('net_to_kz','contracted_carr','arr')):
             out.append(chart('Calculated annual net and recurring revenue',[(k.replace('_',' ').upper(),financial.get(k,{}).get('value')) for k in ('net_to_kz','contracted_carr','arr')],unit='USD'))
+        net=r.get('value_summary',{}).get('net_by_basis',{})
+        if net:out.append(chart('Net to Kamiwaza by calculation basis',list(net.items()),unit='USD'))
         carr=r.get('value_summary',{}).get('carr_by_basis',{})
         if carr:out.append(chart('CARR by estimate or manual entry',list(carr.items()),unit='USD'))
         reported=r.get('value_summary',{}).get('totals',{})

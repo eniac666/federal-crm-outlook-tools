@@ -9,6 +9,8 @@ SOURCE_URL = os.getenv('CRM_FINANCIAL_DEFINITIONS_URL','')
 CONTRACT_STATUSES = ['Not assessed', 'Not contracted', 'Written commitment', 'Award pending', 'Under contract', 'Funded']
 BASES = ['Unknown', 'Estimate', 'Customer ROM', 'Proposal', 'Award notice', 'PO/contract']
 CARR_DEFAULT_RATE = Decimal('0.70')
+PARTNER_DEFAULT_TAKE_PCT = Decimal('30')
+NET_DEFAULT_RATE = 1 - PARTNER_DEFAULT_TAKE_PCT / 100
 MONEY = ('gacv', 'contract_face_value', 'funded_amount', 'billing_recurring_annual','value','value_high',
          'reported_funded_amount','reported_funded_arr','reported_carr','reported_arr','carr_override')
 NUMERIC = (*MONEY, 'partner_take_pct', 'recurring_pct', 'pop_months')
@@ -22,6 +24,7 @@ CHOICES = {'contract_status': CONTRACT_STATUSES, 'gacv_basis': BASES, 'net_basis
            'value_period':['Unknown','Total','Annual'],
            'value_rollup':['Include','Shared scope','Historical','Unvalidated portfolio estimate']}
 DERIVED = {'net_to_kz', 'calculated_take_pct', 'recurring_net', 'one_time_annual',
+           'net_to_kz_basis', 'net_to_kz_is_estimate', 'net_default_used',
            'one_time_total', 'pipeline_carr', 'carr', 'contracted_carr', 'carr_basis', 'carr_is_estimate', 'arr', 'annualization_months'}
 
 def field_definitions():
@@ -30,6 +33,7 @@ def field_definitions():
                'description':k.replace('_',' ')} for k in NUMERIC}
     fields['gacv']['description']='Gross annual contract value in USD, not the total multi-year contract value. Zero is allowed.'
     fields['carr_override']['description']='Manual annual CARR in USD. Null or blank restores the automatic estimate of 70% of GACV. Zero is a manual override.'
+    fields['partner_take_pct']['description']='Partner share of gross annual value. Blank defaults to a conservative 30% partner allowance, leaving 70% Net to Kamiwaza. An entered percentage overrides that allowance; 0 is valid. Direct deals use 0%. An annualizable Kamiwaza PO total takes precedence. The partner deduction is applied once.'
     fields['pop_months'].pop('minimum')
     fields['pop_months'].update(exclusiveMinimum=0,description='Contract / period of performance duration in months. For 3 years send 36. May be stored without start or end dates. Overrides date-based annualization unless pop_status is Conflicting evidence.',examples=[12,24,36,60])
     fields.update({k:{'type':['string','null'],'format':'date','description':k.replace('_',' ')} for k in DATES})
@@ -124,20 +128,38 @@ def calculate(r):
     status = r.get('contract_status') or 'Not assessed'
     route = r.get('deal_route') or 'Unknown'
     net = None
+    net_basis = 'Unavailable'
+    net_default_used = False
+    net_estimate = False
     if face is not None:
         if months:
             net = face * 12 / months
+            net_basis = 'Annualized Kamiwaza PO'
+            take = None
             if gross and gross > 0:
                 take = (1 - net / gross) * 100
                 take_source = 'Actual' if r.get('contract_ref') and r.get('contract_url') else 'PO value; evidence incomplete'
                 if take < 0 or take > 100: issues.append('PO annual value and GACV disagree; check scope and period.')
         else:
+            net_basis = 'Unavailable: PO period needed'
             issues.append('Confirm the PO period before annualizing its total value.')
     elif gross is not None:
-        if route == 'Direct': take, take_source = Decimal(0), 'Direct'
-        if take is not None and 0 <= take <= 100 and (route == 'Direct' or take_source in ('Assumed', 'Actual')):
+        if route == 'Direct':
+            take, take_source = Decimal(0), 'Direct'
+            net_basis = 'Direct: 100% of GACV'
+        elif take is None:
+            take, take_source = PARTNER_DEFAULT_TAKE_PCT, 'Default assumption'
+            net_basis = 'Estimated: 70% of GACV'
+            net_default_used = True
+        else:
+            net_basis = 'GACV less entered partner share'
+            if take_source not in ('Assumed','Actual'):
+                take_source = 'Entered percentage; source unconfirmed'
+                issues.append('Confirm the evidence basis for the entered partner percentage.')
+        if take is not None and 0 <= take <= 100:
             net = gross * (1 - take / 100)
-        else: issues.append('Set the partner take and its source, or confirm a direct deal.')
+            net_estimate = net_default_used or take_source not in ('Actual','Direct') or r.get('gacv_basis')!='PO/contract'
+        else: issues.append('Partner share must be between 0% and 100%.')
     if gross is None: issues.append('GACV has not been entered.')
     split = number(r, 'recurring_pct')
     recurring = net * split / 100 if net is not None and split is not None and split <= 100 else None
@@ -165,6 +187,7 @@ def calculate(r):
             issues.append('Billed recurring value exceeds the contract recurring allocation.')
     def amount(v): return None if v is None else float(v.quantize(Decimal('0.01')))
     return {'gacv': amount(gross), 'net_to_kz': amount(net),
+            'net_to_kz_basis':net_basis,'net_to_kz_is_estimate':net_estimate,'net_default_used':net_default_used,
             'value':amount(number(r,'value')),'value_high':amount(number(r,'value_high')),'value_basis':r.get('value_basis') or 'Unknown',
             'value_period':r.get('value_period') or 'Unknown','value_rollup':r.get('value_rollup') or 'Include',
             'value_as_of':r.get('value_as_of',''),'rollup_included':included(r),'pop_status':r.get('pop_status','Unconfirmed'),
