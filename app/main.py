@@ -19,7 +19,7 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request, UploadFile, File
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from . import model_runtime, db, importer, finance, reporting, notebook, integrations, pipeline, jobs, documents, outlook, visuals
+from . import model_runtime, db, importer, finance, reporting, notebook, integrations, pipeline, jobs, documents, outlook, visuals, reviews, taxonomy
 
 STATIC=Path(__file__).parent/'static'
 BASE_SCRIPT="const crmBase=document.createElement('base');crmBase.href=location.pathname.endsWith('/')?location.pathname:location.pathname+'/';document.head.appendChild(crmBase);"
@@ -51,7 +51,7 @@ async def lifespan(app):
         await outlook.stop(mail_worker)
         await jobs.stop(worker)
 
-app=FastAPI(title='Federal CRM',version='1.7.2',lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
+app=FastAPI(title='Federal CRM',version='1.8.0',lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
 
 @app.middleware('http')
 async def protection(request, call_next):
@@ -95,7 +95,7 @@ def index(): return (STATIC/'index.html').read_text().replace('<!--BASE_SCRIPT--
 @app.get('/health')
 def health():
     with db.connect() as c: c.execute('SELECT 1').fetchone()
-    return {'status':'healthy','version':'1.7.2'}
+    return {'status':'healthy','version':'1.8.0'}
 
 @app.post('/api/login')
 async def login(request:Request):
@@ -112,10 +112,10 @@ def logout():
 
 @app.get('/api/config')
 def config():
-    return {'stages':STAGES,'milestones':pipeline.MILESTONES,'model_configured':bool(os.getenv('OPENAI_BASE_URL') and os.getenv('CRM_MODEL')),
+    return {'stages':STAGES,'review_policy':reviews.POLICY,'milestones':pipeline.MILESTONES,'model_configured':bool(os.getenv('OPENAI_BASE_URL') and os.getenv('CRM_MODEL')),
             'model':os.getenv('CRM_MODEL',''),'model_endpoint':os.getenv('OPENAI_BASE_URL',''),
             'timezone':os.getenv('CRM_TIMEZONE','America/Denver'),'storage':'SQLite on local persistent volume',
-            'ocr_configured':bool(os.getenv('CRM_OCR_URL')), 'version':'1.7.2', 'finance':{'contract_statuses':finance.CONTRACT_STATUSES,
+            'ocr_configured':bool(os.getenv('CRM_OCR_URL')), 'version':'1.8.0', 'finance':{'contract_statuses':finance.CONTRACT_STATUSES,
                 'value_bases':finance.BASES,'choices':finance.CHOICES,'numeric_fields':list(finance.NUMERIC),'date_fields':list(finance.DATES),
                 'fields':finance.field_definitions(),'carr_default_pct':70,'definition_source':finance.SOURCE_URL}}
 
@@ -149,7 +149,7 @@ def body_fields(data):
 def derive_stage(r):return pipeline.stage(r)
 
 def stale_days(r):
-    value=r.get('last_verified','')
+    value=reviews.review_date(r)
     if not value: return None
     try: return (datetime.now(ZoneInfo(os.getenv('CRM_TIMEZONE','America/Denver'))).date()-datetime.strptime(value,'%Y-%m-%d').date()).days
     except ValueError: return None
@@ -162,7 +162,7 @@ def unassigned(r): return str(r.get('owner','')).strip().lower() in ('','unassig
 def revision():
     with db.connect() as c:
         value=c.execute('SELECT COALESCE(MAX(seq),0) FROM audit').fetchone()[0]
-    return {'revision':value,'version':'1.7.2'}
+    return {'revision':value,'version':'1.8.0'}
 
 @app.get('/api/dashboard')
 def dashboard():
@@ -174,7 +174,8 @@ def dashboard():
             pending_intake=c.execute("SELECT count(*) FROM intake WHERE status='Pending'").fetchone()[0])
         stages={stage:sum(derive_stage(r)==stage for r in opp) for stage in STAGES}
         services={}
-        for r in opp: services[str(r.get('service') or 'Unspecified')]=services.get(str(r.get('service') or 'Unspecified'),0)+1
+        for r in opp:
+            name=taxonomy.service_name(r.get('service'));services[name]=services.get(name,0)+1
         today=datetime.now(ZoneInfo(os.getenv('CRM_TIMEZONE','America/Denver'))).date().isoformat()
         counts['overdue_actions']=sum(bool(r.get('due_date') and r['due_date']<today and str(r.get('status','')).lower()!='done') for r in actions)
         return {'counts':counts,'stages':stages,'services':services,'recent':list(map(dict,c.execute('SELECT seq,at,kind,record_id,action FROM audit ORDER BY seq DESC LIMIT 8'))),
@@ -186,7 +187,7 @@ def list_records(kind:str,q:str='',service:str='',stage:str='',view:str='',offse
     with db.connect() as c: rows=db.records(c,kind)
     if q:
         rows=[r for r in rows if q.casefold() in json.dumps({k:v for k,v in r.items() if not k.startswith('_')},ensure_ascii=False).casefold()]
-    if service: rows=[r for r in rows if r.get('service')==service]
+    if service: rows=[r for r in rows if taxonomy.service_name(r.get('service'))==taxonomy.service_name(service)]
     if stage: rows=[r for r in rows if derive_stage(r)==stage]
     if view=='missing_contacts': rows=[r for r in rows if need_contact(r)]
     if view=='unassigned': rows=[r for r in rows if unassigned(r)]
@@ -237,7 +238,7 @@ async def edit_record(kind:str,rid:str,request:Request):
             except ValueError as e: raise HTTPException(422,str(e))
         edits=json.loads(c.execute('SELECT edits FROM records WHERE kind=? AND id=?',(kind,rid)).fetchone()[0]);edits.update(data)
         c.execute('UPDATE records SET edits=?,version=version+1,updated_at=? WHERE kind=? AND id=?',(json.dumps(edits,ensure_ascii=False),db.now(),kind,rid))
-        after=db.record(c,kind,rid);db.audit(c,kind,rid,'edit',before,after);return after
+        after=db.record(c,kind,rid);db.audit(c,kind,rid,'edit',before,after);return db.record(c,kind,rid)
 
 @app.post('/api/imports/preview')
 async def preview_import(file:UploadFile=File(...)):
@@ -382,7 +383,7 @@ def report_options():
         opps=db.records(c,'opportunities')
     return {'templates':[{'id':i,'name':n,'description':d} for i,n,d in reporting.TEMPLATES],
         'fields':{k:[{'key':a,'label':b} for a,b in v] for k,v in reporting.FIELDS.items()},
-        'filters':{k:sorted({str(r[k]) for r in opps if r.get(k)}) for k in ['service','group','owner']},
+        'filters':{k:sorted({taxonomy.service_name(r.get(k)) if k=='service' else str(r[k]) for r in opps if r.get(k) or k=='service'}) for k in ['service','group','owner']},
         'stages':STAGES,'as_of':reporting.today().isoformat()}
 
 @app.post('/api/reports/preview')

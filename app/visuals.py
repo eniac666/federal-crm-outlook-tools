@@ -1,7 +1,7 @@
 """Compact, shared visual summaries for the UI and integrations."""
 from collections import Counter
 from datetime import datetime
-from . import db,finance,importer,pipeline,reporting
+from . import db,finance,importer,pipeline,reporting,taxonomy
 
 COLORS=['#00CC88','#197E65','#4B9BDF','#AA8BE8','#E6AE46','#EA7963','#547C90']
 
@@ -51,7 +51,7 @@ def register(app):
         valued=sorted([r for r in opps if any(finance.number(r,k) is not None for k in finance.MONEY)],key=lambda r:(r.get('gacv_basis')=='Estimate',r['id']))
         highlights=[{**{k:r.get(k) for k in ('id','initiative','value','value_high','gacv','gacv_basis','value_basis','value_period','value_rollup')},'_stage':pipeline.stage(r),'_financial':finance.calculate(r)} for r in valued[:12]]
         return {'opportunities':{'stages':dict(stages),'values':value_summary(opps),'valued_deals':highlights},
-                'overview':[chart('Pursuit stages',series(stages)),chart('Service portfolio',series(Counter(r.get('service') or 'Unspecified' for r in opps)),'donut')],
+                'overview':[chart('Pursuit stages',series(stages)),chart('Service portfolio',series(Counter(taxonomy.service_name(r.get('service')) for r in opps)),'donut')],
                 'accounts':[chart('Leading government groups',series(Counter(r.get('group') or 'Unassigned' for r in opps)))],
                 'contacts':[chart('Relationship roles',series(Counter(r.get('kind') or r.get('type') or 'Unclassified' for r in data['contacts'])),'donut'),
                             chart('Connections per person',series(Counter('Multiple pursuits' if len(importer.links(r.get('opportunities')))>1 else '1 pursuit' if importer.links(r.get('opportunities')) else 'Unlinked' for r in data['contacts'])),'donut')],

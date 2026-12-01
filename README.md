@@ -2,7 +2,7 @@
 
 A shareable Kamiwaza tool bundle for a local CRM and the mail cached by Outlook for Mac. It contains 14 member authorized MCP tools, a compatible CRM application, a macOS reader helper, deployment templates and tests. No customer register, email cache, credentials, backups or model weights are included.
 
-The CRM is version 1.7.2. The MCP bridge is version 1.1.0. The Outlook decoder is separately built from the pinned upstream commit documented in THIRD_PARTY_NOTICES.md.
+The CRM is version 1.8.0. The MCP bridge is version 1.1.0. The Outlook decoder is separately built from the pinned upstream commit documented in THIRD_PARTY_NOTICES.md.
 
 ## What the tools do
 
@@ -17,6 +17,12 @@ The CRM is version 1.7.2. The MCP bridge is version 1.1.0. The Outlook decoder i
 | `crm_outlook_search`, `crm_outlook_read_message` | Search cached headers/previews and read selected cached message bodies |
 
 The Outlook tools do not use Microsoft Graph, mark mail read, send mail, or automatically edit CRM records. Coverage depends on what Outlook has cached. Search is over headers and previews, not full message bodies. A missing match does not establish that the mailbox has no matching email. Message reads return availability, completeness and truncation flags. The default search uses saved CRM folder and date preferences; explicit filters do not change those preferences.
+
+## Review activity and service categories
+
+Opportunity attention counters use the latest applied review or update. Changed UI and API writes, accepted pipeline and notebook reviews, and accepted evidence links count automatically. Imports, reads, pending model proposals and unchanged writes do not reset the date. Existing accepted reviews retain their original audit timestamps after an upgrade. Explicit owner verification remains a separate optional field; activity does not verify every field or establish an award.
+
+Record responses expose `_review` with date, basis, actor and audit sequence, plus `_service` for the canonical service label. Dashboard counters, attention filters and report dates share this activity definition. Service charts and filters combine case and whitespace variants without changing original evidence or reviewed stages. Existing saved report snapshots remain unchanged; generate or refresh a report to use current definitions.
 
 ## Architecture
 

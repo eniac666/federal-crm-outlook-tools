@@ -9,7 +9,7 @@ from collections import Counter, defaultdict
 from datetime import date, datetime
 from html import escape
 from zoneinfo import ZoneInfo
-from . import db, importer, finance, pipeline, report_charts
+from . import db, importer, finance, pipeline, report_charts, reviews, taxonomy
 
 TEMPLATES = [
  ('executive','Executive review','Portfolio, financial coverage, ownership and next actions.'),
@@ -20,13 +20,13 @@ TEMPLATES = [
  ('relationships','Contact coverage','Government, partner and support classifications with exact opportunity links.'),
  ('network','Opportunity connections','Scope references, shared contacts, coordination clusters and focus candidates.'),
  ('contact_network','Contact connections','People associated through the same pursuits, with evidence and role boundaries.'),
- ('review','Review and data gaps','Missing sponsors, unassigned accounts, owner review and financial evidence gaps.'),
+ ('review','Review and data gaps','Missing sponsors, unassigned accounts, applied review activity and financial evidence gaps.'),
  ('evidence','Evidence and source coverage','Source records, linked pursuits and retained coverage limitations.'),
  ('activity','Change history','Recorded owner edits, imports and review decisions within a date range.'),
  ('custom','Custom register','Choose a register, columns and filters for a reusable report.'),
 ]
 FIELDS = {
- 'opportunities': [('id','Opportunity ID'),('initiative','Initiative'),('group','Government group'),('service','Service'),('owner','Owner'),('stage','Pipeline stage'),('stage_basis','Stage basis'),('progress_milestones','Engagement milestones'),('progress_reason','Progress evidence'),('progress_historical','Historical evidence'),('status','Source status'),('gov','Government contact'),('partner','Partner route'),('contact_coverage','Contact coverage'),('last_verified','Owner review date'),('nextstep','Next step'),('overlap','Scope boundaries'),('refs','Source references'),('note','Limitations'),('value','Opportunity value USD'),('value_high','Upper value USD'),('value_basis','Value basis'),('value_period','Value period'),('value_rollup','Rollup'),('reported_funded_amount','Reported funding USD'),('reported_carr','Reported CARR USD'),('gacv','GACV USD'),('net_to_kz','Net to KZ USD'),('carr','CARR USD'),('carr_basis','CARR basis'),('carr_override','Manual CARR USD'),('contracted_carr','Contracted recurring allocation USD'),('arr','ARR USD'),('pop_months','Entered contract duration months'),('annualization_months','Effective period months'),('pop_start','Period start'),('pop_end','Period end'),('pop_status','Period evidence')],
+ 'opportunities': [('id','Opportunity ID'),('initiative','Initiative'),('group','Government group'),('service','Service'),('owner','Owner'),('stage','Pipeline stage'),('stage_basis','Stage basis'),('progress_milestones','Engagement milestones'),('progress_reason','Progress evidence'),('progress_historical','Historical evidence'),('status','Source status'),('gov','Government contact'),('partner','Partner route'),('contact_coverage','Contact coverage'),('review_date','Latest applied activity date'),('review_basis','Activity basis'),('last_verified','Explicit owner verification date'),('nextstep','Next step'),('overlap','Scope boundaries'),('refs','Source references'),('note','Limitations'),('value','Opportunity value USD'),('value_high','Upper value USD'),('value_basis','Value basis'),('value_period','Value period'),('value_rollup','Rollup'),('reported_funded_amount','Reported funding USD'),('reported_carr','Reported CARR USD'),('gacv','GACV USD'),('net_to_kz','Net to KZ USD'),('carr','CARR USD'),('carr_basis','CARR basis'),('carr_override','Manual CARR USD'),('contracted_carr','Contracted recurring allocation USD'),('arr','ARR USD'),('pop_months','Entered contract duration months'),('annualization_months','Effective period months'),('pop_start','Period start'),('pop_end','Period end'),('pop_status','Period evidence')],
  'contacts': [('id','Contact ID'),('name','Name'),('organization','Organization'),('role','Role'),('kind','Source classification'),('email','Email'),('opportunities','Opportunity IDs'),('refs','Source references'),('note','Limitations')],
  'actions': [('id','Action ID'),('text','Action'),('owner','Owner'),('opportunities','Opportunity IDs'),('due_date','Confirmed due date'),('timing','Source timing'),('status','Status'),('basis','Basis'),('refs','Source references')],
  'sources': [('id','Source ID'),('title','Title'),('kind','Type'),('date','Source date'),('who','Participants'),('scope','Location'),('note','Limitations')],
@@ -128,7 +128,7 @@ def network(opps, contacts, actions, spec):
     bridges.sort(key=lambda r:(-r['opportunity_count'],r['name']))
     visible_rows = rows[:65]
     node_ids = sorted({r[k] for r in visible_rows for k in ('a','b')})
-    graph = {'nodes':[{'id':oid,'label':indexed[oid]['initiative'],'group':indexed[oid].get('service',''),'connections':degrees[oid]} for oid in node_ids],
+    graph = {'nodes':[{'id':oid,'label':indexed[oid]['initiative'],'group':taxonomy.service_name(indexed[oid].get('service')),'connections':degrees[oid]} for oid in node_ids],
              'edges':[{'source':r['a'],'target':r['b'],'basis':r['basis'],'shared':r['shared_contacts']} for r in visible_rows],
              'total_edges':len(rows),'shown_edges':len(visible_rows),'kind':'opportunities'}
     counts = {'explicit_pairs':sum(bool(e['explicit']) for e in edges.values()),
@@ -146,14 +146,14 @@ def build(spec):
     template = spec['template']; asof = date.fromisoformat(spec['as_of'])
     opps = data['opportunities']
     for key in ['service','group','owner']:
-        if spec.get(key): opps=[r for r in opps if str(r.get(key,'')) == spec[key]]
+        if spec.get(key): opps=[r for r in opps if (taxonomy.service_name(r.get(key)) if key=='service' else str(r.get(key,''))) == (taxonomy.service_name(spec[key]) if key=='service' else spec[key])]
     if spec.get('stage'): opps=[r for r in opps if stage(r) == spec['stage']]
     if spec.get('q'): opps=[r for r in opps if spec['q'].casefold() in json.dumps({k:v for k,v in r.items() if not k.startswith('_')},ensure_ascii=False).casefold()]
     if template not in ('actions','activity','evidence'):
-        opps = [r for r in opps if in_dates(r.get('last_verified'),spec)]
+        opps = [r for r in opps if in_dates(reviews.review_date(r),spec)]
     if spec.get('view')=='unassigned': opps=[r for r in opps if missing_owner(r)]
     if spec.get('view')=='missing_contacts': opps=[r for r in opps if missing_contact(r)]
-    if spec.get('view')=='never_verified': opps=[r for r in opps if not r.get('last_verified')]
+    if spec.get('view')=='never_verified': opps=[r for r in opps if not reviews.review_date(r)]
     ids = {r['id'] for r in opps}
     scoped = len(opps)!=len(data['opportunities']) or any(spec.get(k) for k in ['q','service','group','owner','stage','view'])
     contacts = [r for r in data['contacts'] if not scoped or importer.links(r.get('opportunities')) & ids]
@@ -163,8 +163,9 @@ def build(spec):
     prepared = []
     for r in opps:
         f=finance.calculate(r)
-        verified=iso_date(r.get('last_verified'))
-        prepared.append({**{k:v for k,v in r.items() if not k.startswith('_')},'stage':stage(r),'stage_basis':pipeline.assessment(r)['basis'],
+        verified=iso_date(reviews.review_date(r))
+        prepared.append({**{k:v for k,v in r.items() if not k.startswith('_')},'service':taxonomy.service_name(r.get('service')),'stage':stage(r),'stage_basis':pipeline.assessment(r)['basis'],
+            'review_date':reviews.review_date(r),'review_basis':(r.get('_review') or {}).get('basis',''),
             'review_age':(asof-verified).days if verified else None,**{k:v for k,v in f.items() if k not in ['issues']},
             'financial_issues':'; '.join(f['issues'])})
     stages = Counter(r['stage'] for r in prepared)
@@ -175,17 +176,17 @@ def build(spec):
     overdue = [r for r in actions if str(r.get('status','')).lower()!='done' and iso_date(r.get('due_date')) and iso_date(r['due_date'])<asof]
     metrics = {'opportunities':len(opps),'contacts':len(contacts),'actions':len(actions),'sources':len(sources),
                'unassigned':sum(missing_owner(r) for r in opps),'missing_contacts':sum(missing_contact(r) for r in opps),
-               'never_reviewed':sum(not r.get('last_verified') for r in opps),'overdue_actions':len(overdue)}
+               'never_reviewed':sum(not reviews.review_date(r) for r in opps),'overdue_actions':len(overdue)}
     columns=FIELDS['opportunities']; financial_cols=[('id','ID'),('initiative','Initiative'),('value','Opportunity value USD'),('value_high','Upper opportunity value USD'),('value_scope','Value scope'),('financial_notes','Value evidence notes'),('value_basis','Opportunity value basis'),('value_period','Value period'),('value_rollup','Rollup'),('value_as_of','Value evidence date'),('pop_status','Performance period evidence'),('reported_funded_amount','Reported total funding USD'),('reported_funded_arr','Reported funded ARR USD'),('reported_carr','Reported CARR USD'),('reported_arr','Reported billing ARR USD'),('gacv','GACV USD'),('prime_partner','Prime or partner'),('calculated_take_pct','Partner take %'),('take_source','Take source'),('net_to_kz','Net to KZ USD'),('contract_status','Contract status'),('recurring_net','Recurring USD'),('one_time_annual','One time annual allocation USD'),('pipeline_carr','Pipeline CARR USD'),('carr','CARR USD'),('carr_basis','CARR basis'),('carr_override','Manual CARR USD'),('contracted_carr','Contracted recurring allocation USD'),('arr','ARR USD'),('gacv_basis','Gross basis'),('net_basis','Net basis'),('contract_ref','PO reference'),('contract_face_value','PO total USD'),('funded_amount','Funded total USD'),('pop_months','Entered contract duration months'),('annualization_months','Effective period months'),('pop_start','Period start'),('pop_end','Period end'),('contract_url','PO document'),('financial_issues','Missing inputs or evidence')]
     sections=[]; graph=None; notes=[]
     summary=[f"{len(opps):,} opportunities in this report, with {len(contacts):,} linked or in-scope contacts and {len(actions):,} actions.",
-             f"{metrics['unassigned']:,} opportunities need an owner, {metrics['missing_contacts']:,} need government contact confirmation, and {metrics['never_reviewed']:,} await first owner review."]
-    groupcols=[('group','Group'),('count','Opportunities'),('unassigned','Owner gaps'),('contact_gaps','Contact gaps'),('unreviewed','Awaiting review')]
+             f"{metrics['unassigned']:,} opportunities need an owner, {metrics['missing_contacts']:,} need government contact confirmation, and {metrics['never_reviewed']:,} have no applied review activity."]
+    groupcols=[('group','Group'),('count','Opportunities'),('unassigned','Owner gaps'),('contact_gaps','Contact gaps'),('unreviewed','No applied review yet')]
     def grouping(key):
         result=[]
         for name in sorted({str(r.get(key) or 'Unspecified') for r in prepared}):
             rs=[r for r in prepared if str(r.get(key) or 'Unspecified')==name]
-            result.append({'group':name,'count':len(rs),'unassigned':sum(missing_owner(r) for r in rs),'contact_gaps':sum(missing_contact(r) for r in rs),'unreviewed':sum(not r.get('last_verified') for r in rs)})
+            result.append({'group':name,'count':len(rs),'unassigned':sum(missing_owner(r) for r in rs),'contact_gaps':sum(missing_contact(r) for r in rs),'unreviewed':sum(not r.get('review_date') for r in rs)})
         return sorted(result,key=lambda r:-r['count'])
     if template in ('executive','pipeline'):
         sections.extend([section('Pipeline stage',groupcols,grouping('stage')),section('Service portfolio',groupcols,grouping('service'))])
@@ -221,7 +222,7 @@ def build(spec):
     if template in ('pipeline','review','custom'):
         if template=='review':
             prepared=[r for r in prepared if missing_owner(r) or missing_contact(r) or r['review_age'] is None or r['review_age']>=30]
-            sections.append(section('Owner review and contact gaps',[('id','ID'),('initiative','Initiative'),('owner','Owner'),('contact_coverage','Contact coverage'),('review_age','Days since review'),('nextstep','Next step'),('refs','Sources')],prepared))
+            sections.append(section('Review activity and contact gaps',[('id','ID'),('initiative','Initiative'),('owner','Owner'),('contact_coverage','Contact coverage'),('review_age','Days since applied activity'),('review_basis','Activity basis'),('nextstep','Next step'),('refs','Sources')],prepared))
         elif template=='pipeline':sections.append(section('Opportunity register',columns,prepared))
         else:
             dataset=spec['dataset'];rows={'opportunities':prepared,'contacts':contacts,'actions':actions,'sources':sources}[dataset]
@@ -265,7 +266,8 @@ def build(spec):
         rows=[r for r in audits if in_dates(r['at'],spec) and (not scoped or r['record_id'] in associated)]
         sections.append(section('Recorded changes',[('at','Recorded time UTC'),('kind','Register'),('record_id','Record ID'),('action','Action')],rows))
         notes.append('This is the CRM audit history. Import timestamps are not dates of underlying government activity.')
-    notes.append('Opportunity date filters use the owner review date except in Actions, Evidence and Change history, which use their stated date fields. Pipeline stage uses an explicit owner decision or a reviewed evidence assessment. Missing assessments are not unqualified deals. Historical evidence retains its age and limitations.')
+    notes.append(reviews.POLICY)
+    notes.append('Opportunity date filters use the latest applied review or update date in the workspace timezone, including explicit owner verification, except in Actions, Evidence and Change history, which use their stated date fields. Pipeline stage uses an explicit owner decision or a reviewed evidence assessment. Missing assessments are not unqualified deals. Historical evidence retains its age and limitations.')
     title=spec.get('title') or next(t[1] for t in TEMPLATES if t[0]==template)
     from .visuals import value_summary
     result={'title':title,'generated_at':db.now(),'as_of':spec['as_of'],'definition':spec,'metrics':metrics,
@@ -352,7 +354,7 @@ def xlsx_export(report):
             for j,col in enumerate(s['columns'],1):
                 value=row.get(col['key']);cell=setcell(ws,i,j,value)
                 if isinstance(value,(int,float)) and not isinstance(value,bool):cell.number_format='"$"#,##0.00' if 'USD' in col['label'] else '#,##0.00' if isinstance(value,float) else '#,##0'
-                elif col['key'] in ('due_date','pop_start','pop_end','contract_date','last_verified') and iso_date(value):cell.value=iso_date(value);cell.number_format='mm/dd/yyyy'
+                elif col['key'] in ('due_date','pop_start','pop_end','contract_date','last_verified','review_date') and iso_date(value):cell.value=iso_date(value);cell.number_format='mm/dd/yyyy'
                 if i%2==0:cell.fill=PatternFill('solid',fgColor='F1F5F6')
                 width=ws.column_dimensions[get_column_letter(j)].width
                 height=max(height,min(260,(len(text(value))/max(width-3,1)+text(value).count('\n'))*13+10))

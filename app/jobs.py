@@ -6,7 +6,7 @@ import secrets
 import re
 from contextlib import suppress
 from fastapi import Request, HTTPException
-from . import db, pipeline
+from . import db, pipeline, taxonomy
 
 async def worker():
     while True:
@@ -74,7 +74,7 @@ def register(app):
                 if ids-{r['id'] for r in rows}:raise HTTPException(422,'An opportunity ID was not found.')
                 rows=[r for r in rows if r['id'] in ids]
             if body.get('q'):rows=[r for r in rows if str(body['q']).casefold() in json.dumps(r,ensure_ascii=False).casefold()]
-            if body.get('service'):rows=[r for r in rows if r.get('service')==body['service']]
+            if body.get('service'):rows=[r for r in rows if taxonomy.service_name(r.get('service'))==taxonomy.service_name(body['service'])]
             if not body.get('include_owner_stages',False):rows=[r for r in rows if r.get('stage') not in pipeline.STAGES]
             if not rows:raise HTTPException(422,'No opportunities match, or they already have an explicit owner stage.')
             if len(rows)>1000:raise HTTPException(422,'Narrow this run to at most 1,000 opportunities.')

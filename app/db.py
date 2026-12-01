@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from contextvars import ContextVar
+from . import reviews, taxonomy
 
 ACTOR = ContextVar('crm_actor', default='local owner')
 
@@ -81,6 +82,7 @@ def init():
         ''')
         if 'actor' not in {r[1] for r in c.execute('PRAGMA table_info(audit)')}:
             c.execute("ALTER TABLE audit ADD COLUMN actor TEXT NOT NULL DEFAULT 'local owner'")
+        reviews.init(c)
 
 def unpack(row,conn=None):
     if not row:
@@ -91,21 +93,31 @@ def unpack(row,conn=None):
     result={**source, **edits, 'id': row['id'], '_version': row['version'],
             '_updated_at': row['updated_at'], '_created_at': row['created_at'],
             '_edited_fields': list(edits), '_source': source}
+    if row['kind']=='opportunities':
+        result['_service']=taxonomy.service_name(result.get('service'))
+        result['_review']=reviews.metadata(result,row)
     if conn is not None and row['kind']=='opportunities' and result.get('progress_linked_versions'):
         for sid,version in result['progress_linked_versions'].items():
             current=conn.execute("SELECT version FROM records WHERE kind='sources' AND id=?",(sid,)).fetchone()
             if not current or current[0]!=version:result['_progress_sources_changed']=True;break
     return result
 
+REVIEW_JOIN = '''SELECT r.*,v.at AS _review_at,v.actor AS _review_actor,
+                v.action AS _review_action,v.audit_seq AS _review_seq
+                FROM records r LEFT JOIN record_reviews v
+                ON v.kind=r.kind AND v.record_id=r.id'''
+
 def records(c, kind):
-    return [unpack(r,c) for r in c.execute('SELECT * FROM records WHERE kind=? ORDER BY id', (kind,))]
+    return [unpack(r,c) for r in c.execute(REVIEW_JOIN+' WHERE r.kind=? ORDER BY r.id', (kind,))]
 
 def record(c, kind, rid):
-    return unpack(c.execute('SELECT * FROM records WHERE kind=? AND id=?', (kind, rid)).fetchone(),c)
+    return unpack(c.execute(REVIEW_JOIN+' WHERE r.kind=? AND r.id=?', (kind, rid)).fetchone(),c)
 
 def audit(c, kind, rid, action, before, after):
-    c.execute('INSERT INTO audit(at,kind,record_id,action,before_json,after_json,actor) VALUES(?,?,?,?,?,?,?)',
-              (now(), kind, rid, action, json.dumps(before, ensure_ascii=False), json.dumps(after, ensure_ascii=False), ACTOR.get()))
+    at, actor = now(), ACTOR.get()
+    cursor=c.execute('INSERT INTO audit(at,kind,record_id,action,before_json,after_json,actor) VALUES(?,?,?,?,?,?,?)',
+              (at, kind, rid, action, json.dumps(before, ensure_ascii=False), json.dumps(after, ensure_ascii=False), actor))
+    reviews.index_event(c,cursor.lastrowid,at,kind,rid,action,actor,before,after)
 
 def next_id(c, kind):
     prefix = {'opportunities':'OPP', 'contacts':'CON', 'sources':'SRC', 'actions':'ACT'}[kind]
